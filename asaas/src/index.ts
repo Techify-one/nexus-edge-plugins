@@ -9,16 +9,22 @@ import { z } from "zod";
 import type { AsaasEnv } from "./env.js";
 import {
   AsaasApiError,
+  PIX_COPY_PASTE,
   PIX_KEY_TYPES,
   createPixTransfer,
   getBalance,
   getPersonalAccount,
+  getPixTransaction,
   getStatement,
   getTransfer,
   inspectPixKey,
+  inspectPixQrCode,
   maskPixKey,
   normalizePixKey,
+  normalizePixQrCode,
   parseValueCents,
+  payPixQrCode,
+  pixQrCodeError,
   validateProductionApiKey,
 } from "./asaas-client.js";
 import { PixTransferRepository, type PixTransferRecord } from "./repository.js";
@@ -36,6 +42,16 @@ const pixInput = z.object({
   value: z.union([z.string(), z.number()]),
   pixAddressKey: z.string().trim().min(3).max(254),
   pixAddressKeyType: z.enum(PIX_KEY_TYPES),
+  description: z.string().trim().max(120).optional(),
+  confirmed: z.literal(true),
+});
+
+const pixQrCodeInput = z.object({
+  payload: z.string().trim().min(1).max(1024),
+});
+const payPixQrCodeInput = pixQrCodeInput.extend({
+  value: z.union([z.string(), z.number()]),
+  reviewFingerprint: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
   description: z.string().trim().max(120).optional(),
   confirmed: z.literal(true),
 });
@@ -91,7 +107,7 @@ const parseInteger = (
 };
 
 app.get("/health", (c) =>
-  c.json({ ok: true, plugin: "asaas", version: "1.2.1" }),
+  c.json({ ok: true, plugin: "asaas", version: "1.3.0" }),
 );
 
 app.use("/*", async (c, next) => {
@@ -196,6 +212,115 @@ app.post("/__installer/smoke", async (c) => {
     : c.json({ ok: false }, 500);
 });
 
+const requireIdempotencyKey = (c: Context<AsaasEnv>): string => {
+  const idempotencyKey = c.req.header("Idempotency-Key")?.trim() ?? "";
+  if (!IDEMPOTENCY_KEY.test(idempotencyKey))
+    throw new AsaasApiError(
+      "IDEMPOTENCY_KEY_REQUIRED",
+      "A valid Idempotency-Key header is required.",
+      422,
+    );
+  return idempotencyKey;
+};
+
+const assertSamePixRequest = (record: PixTransferRecord, hash: string) => {
+  if (record.requestHash !== hash)
+    throw new AsaasApiError(
+      "IDEMPOTENCY_KEY_REUSED",
+      "This Idempotency-Key was already used with different Pix data.",
+      409,
+    );
+};
+
+const qrReviewFingerprint = (
+  userId: string,
+  payload: string,
+  details: Awaited<ReturnType<typeof inspectPixQrCode>>,
+) =>
+  sha256(
+    JSON.stringify([
+      userId,
+      payload,
+      details.valueCents,
+      details.recipientIdentity,
+      details.recipientDocument,
+      details.recipient,
+    ]),
+  );
+
+async function submitPix(
+  c: Context<AsaasEnv>,
+  context: PluginContext,
+  transfers: PixTransferRepository,
+  record: PixTransferRecord,
+  submit: (externalReference: string) => ReturnType<typeof createPixTransfer>,
+) {
+  const { valueCents } = record;
+  let balance: Awaited<ReturnType<typeof getBalance>>;
+  try {
+    balance = await getBalance(c.env);
+  } catch (error) {
+    const asaasError =
+      error instanceof AsaasApiError
+        ? error
+        : new AsaasApiError(
+            "ASAAS_BALANCE_CHECK_FAILED",
+            "The available balance could not be checked.",
+            502,
+          );
+    await transfers.markFailed(record.id, asaasError.code);
+    throw asaasError;
+  }
+  if (Math.round(balance.balance * 100) < valueCents) {
+    await transfers.markFailed(record.id, "INSUFFICIENT_BALANCE");
+    throw new AsaasApiError(
+      "INSUFFICIENT_BALANCE",
+      "The available Asaas balance is lower than the Pix amount.",
+      422,
+    );
+  }
+  let submitted: PixTransferRecord;
+  try {
+    submitted = await transfers.markSubmitted(
+      record.id,
+      await submit(record.externalReference),
+    );
+  } catch (error) {
+    const asaasError =
+      error instanceof AsaasApiError
+        ? error
+        : new AsaasApiError(
+            "ASAAS_TRANSFER_OUTCOME_UNKNOWN",
+            "The Pix result is unknown. Check Asaas before trying again.",
+            502,
+            true,
+          );
+    if (asaasError.outcomeUnknown)
+      await transfers.markUnknown(record.id, asaasError.code);
+    else await transfers.markFailed(record.id, asaasError.code);
+    throw asaasError.outcomeUnknown
+      ? new AsaasApiError(
+          "ASAAS_TRANSFER_OUTCOME_UNKNOWN",
+          "The Pix result is unknown. Check Asaas before trying again.",
+          502,
+          true,
+        )
+      : asaasError;
+  }
+  try {
+    await transfers.audit(
+      "asaas.pix.submitted",
+      submitted,
+      context.requestId,
+      context.userId,
+    );
+  } catch {
+    // The transfer is already submitted and must not be reclassified or retried
+    // because a secondary audit write failed.
+  }
+  return c.json({ transfer: submitted, replayed: false }, 201);
+}
+
 export const asaasRoutes = new Hono<AsaasEnv>()
   .get("/balance", async (c) => {
     requirePermission(c, "asaas.balance.read");
@@ -243,6 +368,77 @@ export const asaasRoutes = new Hono<AsaasEnv>()
       ),
     });
   })
+  .post("/pix/qr-codes/inspect", async (c) => {
+    const context = requirePermission(c, "asaas.pix.create");
+    const input = pixQrCodeInput.parse(await c.req.json());
+    const payload = normalizePixQrCode(input.payload);
+    const details = await inspectPixQrCode(c.env, payload);
+    return c.json({
+      recipient: details.recipient,
+      valueCents: details.valueCents,
+      reviewFingerprint: await qrReviewFingerprint(
+        context.userId,
+        payload,
+        details,
+      ),
+    });
+  })
+  .post("/pix/qr-codes/pay", async (c) => {
+    const context = requirePermission(c, "asaas.pix.create");
+    const idempotencyKey = requireIdempotencyKey(c);
+    const input = payPixQrCodeInput.parse(await c.req.json());
+    const payload = normalizePixQrCode(input.payload);
+    const valueCents = parseValueCents(input.value);
+    const requestHash = await sha256(
+      JSON.stringify([
+        PIX_COPY_PASTE,
+        context.userId,
+        payload,
+        valueCents,
+        input.description ?? "",
+        input.reviewFingerprint,
+      ]),
+    );
+    const transfers = repository(c);
+    const existing = await transfers.getByIdempotencyKey(idempotencyKey);
+    if (existing) {
+      assertSamePixRequest(existing, requestHash);
+      return c.json({ transfer: existing, replayed: true });
+    }
+    const details = await inspectPixQrCode(c.env, payload);
+    if (
+      input.reviewFingerprint !==
+      (await qrReviewFingerprint(context.userId, payload, details))
+    )
+      throw pixQrCodeError(
+        "PIX_QR_CODE_REVIEW_CHANGED",
+        "The Pix details changed. Review the code again.",
+      );
+    if (details.valueCents !== null && details.valueCents !== valueCents)
+      throw pixQrCodeError(
+        "PIX_VALUE_INVALID",
+        "Use the amount shown for this Pix code.",
+      );
+    const { record, created } = await transfers.begin({
+      idempotencyKey,
+      requestHash,
+      pixKeyType: PIX_COPY_PASTE,
+      pixKeyMasked: details.recipient.ownerName,
+      pixKeyHash: await pixKeyHash(PIX_COPY_PASTE, details.recipientIdentity),
+      valueCents,
+      description: input.description,
+      userId: context.userId,
+    });
+    assertSamePixRequest(record, requestHash);
+    if (!created) return c.json({ transfer: record, replayed: true });
+    return submitPix(c, context, transfers, record, () =>
+      payPixQrCode(c.env, {
+        payload,
+        valueCents,
+        description: input.description,
+      }),
+    );
+  })
   .get("/pix/transfers", async (c) => {
     requirePermission(c, "asaas.pix.read");
     return c.json({
@@ -260,19 +456,15 @@ export const asaasRoutes = new Hono<AsaasEnv>()
     return c.json({
       transfer: await repository(c).sync(
         record.id,
-        await getTransfer(c.env, record.asaasTransferId),
+        await (
+          record.pixKeyType === PIX_COPY_PASTE ? getPixTransaction : getTransfer
+        )(c.env, record.asaasTransferId),
       ),
     });
   })
   .post("/pix/transfers", async (c) => {
     const context = requirePermission(c, "asaas.pix.create");
-    const idempotencyKey = c.req.header("Idempotency-Key")?.trim() ?? "";
-    if (!IDEMPOTENCY_KEY.test(idempotencyKey))
-      throw new AsaasApiError(
-        "IDEMPOTENCY_KEY_REQUIRED",
-        "A valid Idempotency-Key header is required.",
-        422,
-      );
+    const idempotencyKey = requireIdempotencyKey(c);
     const input = pixInput.parse(await c.req.json());
     const valueCents = parseValueCents(input.value);
     const pixAddressKey = normalizePixKey(
@@ -299,82 +491,17 @@ export const asaasRoutes = new Hono<AsaasEnv>()
       userId: context.userId,
     });
     const { record } = started;
-    if (record.requestHash !== requestHash)
-      throw new AsaasApiError(
-        "IDEMPOTENCY_KEY_REUSED",
-        "This Idempotency-Key was already used with different Pix data.",
-        409,
-      );
+    assertSamePixRequest(record, requestHash);
     if (!started.created) return c.json({ transfer: record, replayed: true });
-    let balance: Awaited<ReturnType<typeof getBalance>>;
-    try {
-      balance = await getBalance(c.env);
-    } catch (error) {
-      const asaasError =
-        error instanceof AsaasApiError
-          ? error
-          : new AsaasApiError(
-              "ASAAS_BALANCE_CHECK_FAILED",
-              "The available balance could not be checked.",
-              502,
-            );
-      await transfers.markFailed(record.id, asaasError.code);
-      throw asaasError;
-    }
-    if (Math.round(balance.balance * 100) < valueCents) {
-      await transfers.markFailed(record.id, "INSUFFICIENT_BALANCE");
-      throw new AsaasApiError(
-        "INSUFFICIENT_BALANCE",
-        "The available Asaas balance is lower than the Pix amount.",
-        422,
-      );
-    }
-    let submitted: PixTransferRecord;
-    try {
-      submitted = await transfers.markSubmitted(
-        record.id,
-        await createPixTransfer(c.env, {
-          valueCents,
-          pixAddressKey,
-          pixAddressKeyType: input.pixAddressKeyType,
-          description: input.description,
-          externalReference: record.externalReference,
-        }),
-      );
-    } catch (error) {
-      const asaasError =
-        error instanceof AsaasApiError
-          ? error
-          : new AsaasApiError(
-              "ASAAS_TRANSFER_OUTCOME_UNKNOWN",
-              "The Pix result is unknown. Check Asaas before trying again.",
-              502,
-              true,
-            );
-      if (asaasError.outcomeUnknown)
-        await transfers.markUnknown(record.id, asaasError.code);
-      else await transfers.markFailed(record.id, asaasError.code);
-      throw asaasError.outcomeUnknown
-        ? new AsaasApiError(
-            "ASAAS_TRANSFER_OUTCOME_UNKNOWN",
-            "The Pix result is unknown. Check Asaas before trying again.",
-            502,
-            true,
-          )
-        : asaasError;
-    }
-    try {
-      await transfers.audit(
-        "asaas.pix.submitted",
-        submitted,
-        context.requestId,
-        context.userId,
-      );
-    } catch {
-      // The transfer is already submitted and must not be reclassified or retried
-      // because a secondary audit write failed.
-    }
-    return c.json({ transfer: submitted, replayed: false }, 201);
+    return submitPix(c, context, transfers, record, (externalReference) =>
+      createPixTransfer(c.env, {
+        valueCents,
+        pixAddressKey,
+        pixAddressKeyType: input.pixAddressKeyType,
+        description: input.description,
+        externalReference,
+      }),
+    );
   });
 
 app.post("/public/withdrawal-authorization", async (c) => {
@@ -407,8 +534,12 @@ app.post("/public/withdrawal-authorization", async (c) => {
       status: "REFUSED",
       refuseReason: "Solicitação de autorização inválida",
     });
-  const record = payload.transfer?.id
-    ? await repository(c).getByAsaasTransferId(payload.transfer.id)
+  const asaasId =
+    payload.type === "PIX_QR_CODE"
+      ? payload.pixQrCode?.id
+      : payload.transfer?.id;
+  const record = asaasId
+    ? await repository(c).getByAsaasTransferId(asaasId)
     : null;
   const decision = await decideWithdrawalAuthorization(payload, record);
   if (!record)

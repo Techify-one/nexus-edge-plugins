@@ -23,12 +23,25 @@ export type StatementResponse = {
 };
 
 export type PixKeyType = "CPF" | "CNPJ" | "EMAIL" | "PHONE" | "EVP";
+export type PixDestinationType = PixKeyType | "COPY_PASTE";
+
+export type PixRecipient = {
+  ownerName: string;
+  ownerDocument: string;
+  institutionName: string;
+};
+
+export type PixQrCodeReview = {
+  recipient: PixRecipient;
+  valueCents: number | null;
+  reviewFingerprint: string;
+};
 
 export type PixTransfer = {
   id: string;
   externalReference: string;
   asaasTransferId: string | null;
-  pixKeyType: PixKeyType;
+  pixKeyType: PixDestinationType;
   pixKeyMasked: string;
   valueCents: number;
   description: string | null;

@@ -1,0 +1,4 @@
+@import "../../.marketplace/frontend/src/styles/globals.css";
+
+/* Include the shared modal and other UI classes in the standalone bundle. */
+@source "../../.marketplace/frontend/src/components/ui";

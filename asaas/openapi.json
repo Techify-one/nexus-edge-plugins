@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nexus Asaas API",
-    "version": "1.2.1",
+    "version": "1.3.0",
     "description": "Private Nexus gateway for a personal Asaas account."
   },
   "paths": {
@@ -177,6 +177,106 @@
           "titles": {
             "en": "Resolve the Pix recipient before transfer confirmation",
             "pt-BR": "Consultar destinatário de Pix"
+          }
+        }
+      }
+    },
+    "/api/v1/p/asaas/pix/qr-codes/inspect": {
+      "post": {
+        "summary": "Decode a Pix copy-and-paste code for review without payment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["payload"],
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Masked beneficiary details, amount in cents (null for an open amount), and the review fingerprint"
+          }
+        }
+      }
+    },
+    "/api/v1/p/asaas/pix/qr-codes/pay": {
+      "post": {
+        "summary": "Pay a reviewed Pix copy-and-paste code after explicit confirmation",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 120
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "payload",
+                  "value",
+                  "reviewFingerprint",
+                  "confirmed"
+                ],
+                "properties": {
+                  "payload": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024,
+                    "writeOnly": true
+                  },
+                  "value": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "reviewFingerprint": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "confirmed": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing payment attempt for this idempotency key"
+          },
+          "201": {
+            "description": "Pix payment submitted to Asaas"
           }
         }
       }

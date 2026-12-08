@@ -7,7 +7,7 @@ import AsaasDashboardPage from "./AsaasDashboardPage.js";
 import AsaasPixPage from "./AsaasPixPage.js";
 import AsaasSettingsPage from "./AsaasSettingsPage.js";
 import AsaasStatementPage from "./AsaasStatementPage.js";
-import "../../.marketplace/frontend/src/styles/globals.css";
+import "./styles.css";
 
 registerPluginTranslations(asaasFrontendMessages);
 

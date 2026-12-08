@@ -5,6 +5,7 @@ Integra uma conta Asaas pessoa física de produção ao Nexus Edge para:
 - consultar o saldo disponível;
 - consultar e paginar o extrato por período;
 - enviar Pix para CPF, CNPJ, e-mail, telefone ou chave aleatória;
+- pagar Pix Copia e Cola pela mesma tela, após validar o código e confirmar o destinatário e o valor;
 - acompanhar o estado dos Pix iniciados pelo plugin;
 - autorizar automaticamente os Pix via webhook de validação de saques;
 - configurar, testar, substituir e apagar a chave de API dentro do plugin.
@@ -24,6 +25,12 @@ grava apenas a chave Pix mascarada. Quando a API não permite determinar se um
 envio foi processado, a operação fica como `UNKNOWN` e não é repetida
 automaticamente.
 
+No modo **Pix Copia e Cola**, o valor da cobrança é preenchido pelo Asaas. Se
+não houver valor definido, informe o valor antes de revisar. O plugin consulta
+o código novamente antes de pagar e exige nova revisão se os dados mudarem.
+O código completo não é gravado no histórico. Pix Saque e Pix Troco não são
+suportados.
+
 ## Autorização automática do Pix
 
 O Asaas exige uma autorização adicional para transferências criadas por API. O
@@ -42,12 +49,14 @@ Se a opção não estiver disponível para a conta pessoa física, solicite ao
 suporte técnico do Asaas a habilitação do mecanismo. A disponibilidade pode
 depender da análise da conta.
 
-Ao ativar o mecanismo, todas as transferências criadas via API passam por essa
-validação. Por segurança, o plugin só aprova transferências Pix que ele próprio
+Ao ativar o mecanismo, transferências e pagamentos Pix por código feitos via
+API passam por essa validação. Por segurança, o plugin só aprova transferências Pix que ele próprio
 registrou e quando ID, valor e todos os dados presentes no callback conferem.
 O Asaas documenta `pixAddressKey` como anulável nesse callback; quando a chave é
 enviada, o plugin também exige que ela confira com o hash registrado.
-Solicitações desconhecidas ou divergentes são recusadas. A chave Pix completa
+No Pix Copia e Cola, o webhook compara o ID da transação, o valor e a identidade
+bancária do favorecido com o registro local. Solicitações desconhecidas ou
+divergentes são recusadas. A chave Pix completa
 não é armazenada: apenas sua forma mascarada e um hash SHA-256 são persistidos.
 
 Transferências criadas antes da versão 1.1.0 não possuem o hash de destino e não

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleDollarSign, RefreshCw, Send } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfigurableDataTable } from "../../.marketplace/frontend/src/components/ui/configurable-data-table.js";
 import {
@@ -18,9 +18,19 @@ import {
 } from "../../.marketplace/frontend/src/components/ui/index.js";
 import { Modal } from "../../.marketplace/frontend/src/components/ui/modal.js";
 import { can } from "../../.marketplace/frontend/src/lib/ability.js";
+import {
+  ApiError,
+  idempotencyKey,
+} from "../../.marketplace/frontend/src/lib/api/core-client.js";
 import { useI18n } from "../../.marketplace/frontend/src/i18n/index.js";
 import { asaasApi, formatCurrency, formatDate } from "./api-client.js";
-import type { PixKeyType, PixTransfer } from "./types.js";
+import type {
+  PixDestinationType,
+  PixKeyType,
+  PixQrCodeReview,
+  PixRecipient,
+  PixTransfer,
+} from "./types.js";
 
 const transferTone = (
   status: string,
@@ -58,24 +68,36 @@ type PixDraft = {
   description?: string | undefined;
 };
 
-type PixReview = PixDraft & {
-  recipient: {
-    ownerName: string;
-    ownerDocument: string;
-    institutionName: string;
-    pixKeyMasked: string;
-  };
-};
+type PixReview =
+  | (PixDraft & {
+      kind: "key";
+      recipient: PixRecipient & { pixKeyMasked: string };
+    })
+  | {
+      kind: "code";
+      numericAmount: number;
+      payload: string;
+      recipient: PixRecipient;
+      reviewFingerprint: string;
+      attemptKey: string;
+      description?: string | undefined;
+    };
 
 export default function AsaasPixPage() {
   const { locale, t } = useI18n();
   const client = useQueryClient();
-  const [keyType, setKeyType] = useState<PixKeyType>("CPF");
+  const [keyType, setKeyType] = useState<PixDestinationType>("CPF");
+  const [pixCode, setPixCode] = useState("");
+  const [decodedCode, setDecodedCode] = useState<
+    (PixQrCodeReview & { payload: string }) | null
+  >(null);
+  const isCopyPaste = keyType === "COPY_PASTE";
   const [pixKey, setPixKey] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [lastTransfer, setLastTransfer] = useState<PixTransfer | null>(null);
   const [review, setReview] = useState<PixReview | null>(null);
+  const uncertainCodes = useRef(new Set<string>());
   const balance = useQuery({
     queryKey: ["asaas", "balance"],
     queryFn: asaasApi.balance,
@@ -88,34 +110,95 @@ export default function AsaasPixPage() {
     enabled: can("asaas.pix.read"),
     retry: false,
   });
+  const decodeCode = useMutation({
+    mutationFn: async (payload: string) => ({
+      ...(await asaasApi.inspectPixQrCode(payload)),
+      payload,
+    }),
+    onSuccess: (decoded) => {
+      setDecodedCode(decoded);
+      setAmount(
+        decoded.valueCents === null
+          ? ""
+          : (decoded.valueCents / 100).toFixed(2),
+      );
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
   const reviewPix = useMutation({
     mutationFn: async (input: PixDraft): Promise<PixReview> => {
       const { recipient } = await asaasApi.inspectPixKey(input);
-      return { ...input, recipient };
+      return { kind: "key", ...input, recipient };
     },
     onSuccess: setReview,
     onError: (error: Error) => toast.error(error.message),
   });
   const sendPix = useMutation({
     mutationFn: (input: PixReview) =>
-      asaasApi.sendPix({
-        value: input.numericAmount.toFixed(2),
-        pixAddressKey: input.pixAddressKey,
-        pixAddressKeyType: input.pixAddressKeyType,
-        description: input.description,
-      }),
-    onSuccess: (result) => {
+      input.kind === "code"
+        ? asaasApi.payPixQrCode(
+            {
+              payload: input.payload,
+              value: input.numericAmount.toFixed(2),
+              reviewFingerprint: input.reviewFingerprint,
+              description: input.description,
+            },
+            input.attemptKey,
+          )
+        : asaasApi.sendPix({
+            value: input.numericAmount.toFixed(2),
+            pixAddressKey: input.pixAddressKey,
+            pixAddressKeyType: input.pixAddressKeyType,
+            description: input.description,
+          }),
+    onSuccess: (result, input) => {
       const { transfer } = result;
+      if (input.kind === "code") {
+        if (["UNKNOWN", "SUBMITTING"].includes(transfer.status)) {
+          uncertainCodes.current.add(input.payload);
+        } else {
+          uncertainCodes.current.delete(input.payload);
+        }
+      }
       setReview(null);
       setLastTransfer(transfer);
       setPixKey("");
+      setPixCode("");
+      setDecodedCode(null);
       setAmount("");
       setDescription("");
-      toast.success(t("asaas.pix.submitted"));
+      if (["UNKNOWN", "SUBMITTING"].includes(transfer.status)) {
+        toast.warning(t("errors.ASAAS_TRANSFER_OUTCOME_UNKNOWN"));
+      } else if (["REFUSED", "FAILED", "CANCELLED"].includes(transfer.status)) {
+        toast.error(t("asaas.pix.notCompleted"));
+      } else {
+        toast.success(t("asaas.pix.submitted"));
+      }
       void client.invalidateQueries({ queryKey: ["asaas", "balance"] });
       void client.invalidateQueries({ queryKey: ["asaas", "pix-transfers"] });
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error, input) => {
+      const code = error instanceof ApiError ? error.code : undefined;
+      if (input.kind === "code" && code === "PIX_QR_CODE_REVIEW_CHANGED") {
+        setReview(null);
+        setDecodedCode(null);
+        setAmount("");
+      }
+      if (
+        input.kind === "code" &&
+        (!code ||
+          code === "ASAAS_TRANSFER_OUTCOME_UNKNOWN" ||
+          (error instanceof ApiError && error.status >= 500))
+      ) {
+        uncertainCodes.current.add(input.payload);
+        setReview(null);
+        toast.error(t("errors.ASAAS_TRANSFER_OUTCOME_UNKNOWN"));
+        void client.invalidateQueries({ queryKey: ["asaas", "balance"] });
+        void client.invalidateQueries({ queryKey: ["asaas", "pix-transfers"] });
+      } else {
+        toast.error(error.message);
+      }
+    },
   });
   const refreshTransfer = useMutation({
     mutationFn: asaasApi.refreshTransfer,
@@ -142,9 +225,31 @@ export default function AsaasPixPage() {
               className="grid gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (isCopyPaste && uncertainCodes.current.has(pixCode.trim())) {
+                  toast.error(t("errors.ASAAS_TRANSFER_OUTCOME_UNKNOWN"));
+                  return;
+                }
+                if (isCopyPaste && !decodedCode) {
+                  decodeCode.mutate(pixCode.trim());
+                  return;
+                }
                 const numericAmount = localizedAmount(amount);
-                if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+                if (!Number.isFinite(numericAmount) || numericAmount < 0.01) {
                   toast.error(t("asaas.pix.amountInvalid"));
+                  return;
+                }
+                if (keyType === "COPY_PASTE") {
+                  if (!decodedCode) return;
+                  setReview({
+                    kind: "code",
+                    ...decodedCode,
+                    numericAmount:
+                      decodedCode.valueCents === null
+                        ? numericAmount
+                        : decodedCode.valueCents / 100,
+                    description: description.trim() || undefined,
+                    attemptKey: idempotencyKey(),
+                  });
                   return;
                 }
                 reviewPix.mutate({
@@ -163,41 +268,86 @@ export default function AsaasPixPage() {
                   <Select
                     id="asaas-pix-type"
                     value={keyType}
-                    onChange={(event) =>
-                      setKeyType(event.target.value as PixKeyType)
-                    }
+                    disabled={decodeCode.isPending || reviewPix.isPending}
+                    onChange={(event) => {
+                      const type = event.target.value as PixDestinationType;
+                      if (type === "COPY_PASTE" || isCopyPaste) {
+                        setAmount("");
+                        setDecodedCode(null);
+                      }
+                      setKeyType(type);
+                    }}
                   >
                     <option value="CPF">CPF</option>
                     <option value="CNPJ">CNPJ</option>
                     <option value="EMAIL">E-mail</option>
                     <option value="PHONE">{t("asaas.pix.phone")}</option>
                     <option value="EVP">{t("asaas.pix.randomKey")}</option>
+                    <option value="COPY_PASTE">
+                      {t("asaas.pix.copyPaste")}
+                    </option>
                   </Select>
                 </div>
+                {isCopyPaste ? (
+                  <div>
+                    <Label htmlFor="asaas-pix-code">
+                      {t("asaas.pix.copyPaste")}
+                    </Label>
+                    <Textarea
+                      id="asaas-pix-code"
+                      value={pixCode}
+                      onChange={(event) => {
+                        setPixCode(event.target.value);
+                        setDecodedCode(null);
+                        setAmount("");
+                      }}
+                      placeholder={t("asaas.pix.pasteCode")}
+                      disabled={decodeCode.isPending}
+                      maxLength={1024}
+                      spellCheck={false}
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <Label htmlFor="asaas-pix-key">{t("asaas.pix.key")}</Label>
+                    <Input
+                      id="asaas-pix-key"
+                      value={pixKey}
+                      onChange={(event) => setPixKey(event.target.value)}
+                      required
+                      maxLength={254}
+                      autoComplete="off"
+                    />
+                  </div>
+                )}
+              </div>
+              {decodedCode && (
+                <p className="text-sm" aria-live="polite">
+                  {t("asaas.pix.recipient")}:{" "}
+                  <strong>{decodedCode.recipient.ownerName}</strong>
+                  {" · "}
+                  {decodedCode.recipient.institutionName}
+                </p>
+              )}
+              {(!isCopyPaste || decodedCode) && (
                 <div>
-                  <Label htmlFor="asaas-pix-key">{t("asaas.pix.key")}</Label>
+                  <Label htmlFor="asaas-pix-value">
+                    {t("asaas.pix.amount")}
+                  </Label>
                   <Input
-                    id="asaas-pix-key"
-                    value={pixKey}
-                    onChange={(event) => setPixKey(event.target.value)}
+                    id="asaas-pix-value"
+                    value={amount}
+                    onChange={(event) => setAmount(event.target.value)}
+                    inputMode="decimal"
+                    readOnly={isCopyPaste && decodedCode?.valueCents != null}
+                    placeholder="0,00"
                     required
-                    maxLength={254}
                     autoComplete="off"
                   />
                 </div>
-              </div>
-              <div>
-                <Label htmlFor="asaas-pix-value">{t("asaas.pix.amount")}</Label>
-                <Input
-                  id="asaas-pix-value"
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                  inputMode="decimal"
-                  placeholder="0,00"
-                  required
-                  autoComplete="off"
-                />
-              </div>
+              )}
               <div>
                 <Label htmlFor="asaas-pix-description">
                   {t("asaas.pix.transferDescription")}
@@ -213,11 +363,20 @@ export default function AsaasPixPage() {
                 {t("asaas.pix.warning")}
               </div>
               <Button
-                busy={reviewPix.isPending}
-                disabled={!pixKey.trim() || !amount.trim()}
+                busy={reviewPix.isPending || decodeCode.isPending}
+                disabled={
+                  isCopyPaste
+                    ? !pixCode.trim() ||
+                      (decodedCode !== null && !amount.trim())
+                    : !pixKey.trim() || !amount.trim()
+                }
               >
                 <Send className="h-4 w-4" />
-                {t("asaas.pix.reviewAndSend")}
+                {t(
+                  isCopyPaste && !decodedCode
+                    ? "asaas.pix.validateCode"
+                    : "asaas.pix.reviewAndSend",
+                )}
               </Button>
             </form>
           </Card>
@@ -232,7 +391,7 @@ export default function AsaasPixPage() {
                 value={
                   balance.data
                     ? formatCurrency(locale, balance.data.balance)
-                    : "—"
+                    : "–"
                 }
                 tone="success"
               />
@@ -297,7 +456,8 @@ export default function AsaasPixPage() {
                 {
                   key: "pix_key",
                   label: t("asaas.pix.destination"),
-                  render: (row) => `${row.pixKeyType} · ${row.pixKeyMasked}`,
+                  render: (row) =>
+                    `${row.pixKeyType === "COPY_PASTE" ? t("asaas.pix.copyPaste") : row.pixKeyType} · ${row.pixKeyMasked}`,
                   sortValue: (row) => `${row.pixKeyType}-${row.pixKeyMasked}`,
                   size: 260,
                   minSize: 170,
@@ -319,7 +479,7 @@ export default function AsaasPixPage() {
                 {
                   key: "description",
                   label: t("asaas.pix.transferDescription"),
-                  render: (row) => row.description || "—",
+                  render: (row) => row.description || "–",
                   sortValue: (row) => row.description || "",
                   size: 280,
                   minSize: 160,
@@ -406,7 +566,9 @@ export default function AsaasPixPage() {
               <div className="sm:col-span-2">
                 <dt className="text-slate-500">{t("asaas.pix.destination")}</dt>
                 <dd className="mt-1 font-medium">
-                  {review.pixAddressKeyType} · {review.recipient.pixKeyMasked}
+                  {review.kind === "code"
+                    ? t("asaas.pix.copyPaste")
+                    : `${review.pixAddressKeyType} · ${review.recipient.pixKeyMasked}`}
                 </dd>
               </div>
             </dl>

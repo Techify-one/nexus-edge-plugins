@@ -99,6 +99,19 @@ const configuredApiKey = (env: AsaasBindings): string => {
   return validateProductionApiKey(env.ASAAS_API_KEY);
 };
 
+export const pixQrCodeError = (code: string, message: string) =>
+  new AsaasApiError(code, message, 422);
+
+export const normalizePixQrCode = (value: string): string => {
+  const payload = value.trim();
+  if (
+    payload.length > 1024 ||
+    !/^000201[^\u0000-\u001f\u007f]+6304[0-9a-f]{4}$/iu.test(payload)
+  )
+    throw pixQrCodeError("PIX_QR_CODE_INVALID", "Enter a complete Pix code.");
+  return payload;
+};
+
 const numberOr = (value: unknown, fallback = 0): number => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -348,6 +361,8 @@ export async function getTransfer(
 
 export const PIX_KEY_TYPES = ["CPF", "CNPJ", "EMAIL", "PHONE", "EVP"] as const;
 export type PixKeyType = (typeof PIX_KEY_TYPES)[number];
+export const PIX_COPY_PASTE = "COPY_PASTE";
+export type PixDestinationType = PixKeyType | typeof PIX_COPY_PASTE;
 
 const cpfCheck = (digits: string): boolean => {
   if (/^(\d)\1+$/u.test(digits)) return false;
@@ -453,6 +468,129 @@ const maskDocument = (value: unknown): string => {
   if (digits.length === 14) return `**.***.***/****-${digits.slice(-2)}`;
   return "***";
 };
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+export const pixQrRecipientIdentity = (value: unknown): string | null => {
+  const receiver = asRecord(value);
+  const canonical = (part: unknown) =>
+    safeText(part, "").normalize("NFC").replace(/\s+/gu, " ").toUpperCase();
+  const name = canonical(receiver.name);
+  const institution = canonical(receiver.ispb) || canonical(receiver.ispbName);
+  const document = canonical(receiver.cpfCnpj).replace(/[^\d*]/gu, "");
+  const comparableDocument =
+    document.length === 11 ? document.slice(3, 9) : document;
+  return name && institution
+    ? JSON.stringify([name, institution, comparableDocument])
+    : null;
+};
+
+export async function inspectPixQrCode(env: AsaasBindings, value: string) {
+  const payload = normalizePixQrCode(value);
+  const expectedPaymentDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const body = await requestJson<Record<string, unknown>>(
+    env,
+    "/pix/qrCodes/decode",
+    { method: "POST", body: JSON.stringify({ payload, expectedPaymentDate }) },
+  );
+  if (body.finality != null)
+    throw pixQrCodeError(
+      "PIX_QR_CODE_UNSUPPORTED",
+      "Pix withdrawal and change are not supported.",
+    );
+  if (body.canBePaid !== true)
+    throw pixQrCodeError(
+      "PIX_QR_CODE_NOT_PAYABLE",
+      "This Pix code cannot be paid.",
+    );
+  const receiver = asRecord(body.receiver);
+  const recipientIdentity = pixQrRecipientIdentity(receiver);
+  if (!recipientIdentity)
+    throw pixQrCodeError(
+      "PIX_QR_CODE_RECIPIENT_INVALID",
+      "The beneficiary could not be identified.",
+    );
+  const total = body.totalValue ?? body.value;
+  const valueCents =
+    (total == null || total === 0) && body.canBePaidWithDifferentValue === true
+      ? null
+      : parseValueCents(total);
+  return {
+    valueCents,
+    recipientIdentity,
+    recipientDocument: stringOr(receiver.cpfCnpj),
+    recipient: {
+      ownerName: safeText(receiver.name, ""),
+      ownerDocument: maskDocument(receiver.cpfCnpj),
+      institutionName: safeText(receiver.ispbName, stringOr(receiver.ispb)),
+    },
+  };
+}
+
+const normalizePixTransaction = (
+  body: Record<string, unknown>,
+): AsaasTransfer => {
+  const transaction = normalizeTransfer({
+    ...body,
+    scheduleDate: body.scheduledDate,
+    failReason: body.refusalReason,
+  });
+  if (!/^[A-Za-z0-9_-]{8,100}$/u.test(transaction.id) || !stringOr(body.status))
+    throw new AsaasApiError(
+      "ASAAS_RESPONSE_INVALID",
+      "Asaas returned an invalid Pix payment response.",
+      502,
+      true,
+    );
+  return transaction;
+};
+
+export async function payPixQrCode(
+  env: AsaasBindings,
+  input: {
+    payload: string;
+    valueCents: number;
+    description?: string | undefined;
+  },
+): Promise<AsaasTransfer> {
+  const body = await requestJson<Record<string, unknown>>(
+    env,
+    "/pix/qrCodes/pay",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        qrCode: { payload: input.payload },
+        value: input.valueCents / 100,
+        ...(input.description ? { description: input.description } : {}),
+      }),
+    },
+  );
+  return normalizePixTransaction(body);
+}
+
+export async function getPixTransaction(
+  env: AsaasBindings,
+  id: string,
+): Promise<AsaasTransfer> {
+  if (!/^[A-Za-z0-9_-]{8,100}$/u.test(id))
+    throw new AsaasApiError(
+      "TRANSFER_ID_INVALID",
+      "Invalid Pix transaction ID.",
+      422,
+    );
+  return normalizePixTransaction(
+    await requestJson<Record<string, unknown>>(
+      env,
+      `/pix/transactions/${encodeURIComponent(id)}`,
+    ),
+  );
+}
 
 export async function inspectPixKey(
   env: AsaasBindings,

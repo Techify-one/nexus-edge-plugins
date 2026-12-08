@@ -1,7 +1,10 @@
 import { z } from "zod";
 import {
+  PIX_COPY_PASTE,
   normalizePixKey,
   parseValueCents,
+  pixQrRecipientIdentity,
+  type PixDestinationType,
   type PixKeyType,
 } from "./asaas-client.js";
 
@@ -30,6 +33,21 @@ const payloadSchema = z
   .object({
     type: z.string().max(50),
     transfer: transferSchema.optional(),
+    pixQrCode: z
+      .object({
+        id: z.string().min(8).max(100),
+        value: z.union([z.number(), z.string()]),
+        type: z.literal("DEBIT"),
+        finality: z.null().optional(),
+        description: nullableText,
+        externalAccount: z.object({
+          name: nullableText,
+          ispb: nullableText,
+          ispbName: nullableText,
+          cpfCnpj: nullableText,
+        }),
+      })
+      .optional(),
   })
   .passthrough();
 
@@ -38,7 +56,7 @@ export type WithdrawalAuthorizationPayload = z.infer<typeof payloadSchema>;
 export type AuthorizableTransfer = {
   asaasTransferId: string | null;
   externalReference: string;
-  pixKeyType: PixKeyType;
+  pixKeyType: PixDestinationType;
   pixKeyHash: string | null;
   valueCents: number;
   description: string | null;
@@ -67,7 +85,7 @@ const encode = (bytes: Uint8Array): string => {
 };
 
 export const pixKeyHash = async (
-  type: PixKeyType,
+  type: PixDestinationType,
   normalizedKey: string,
 ): Promise<string> => encode(await digest(`${type}:${normalizedKey}`));
 
@@ -117,6 +135,30 @@ export async function decideWithdrawalAuthorization(
   payload: WithdrawalAuthorizationPayload,
   record: AuthorizableTransfer | null,
 ): Promise<AuthorizationDecision> {
+  if (payload.type === "PIX_QR_CODE" && payload.pixQrCode) {
+    if (!record) return refused("TRANSFER_NOT_FOUND");
+    if (record.pixKeyType !== PIX_COPY_PASTE)
+      return refused("OPERATION_TYPE_MISMATCH");
+    if (record.authorizationStatus === "REFUSED")
+      return refused(record.authorizationReason ?? "ALREADY_REFUSED");
+    const payment = payload.pixQrCode;
+    if (record.asaasTransferId !== payment.id)
+      return refused("TRANSFER_ID_MISMATCH");
+    try {
+      if (parseValueCents(payment.value) !== record.valueCents)
+        return refused("VALUE_MISMATCH");
+    } catch {
+      return refused("VALUE_INVALID");
+    }
+    if ((payment.description ?? "") !== (record.description ?? ""))
+      return refused("DESCRIPTION_MISMATCH");
+    const recipient = pixQrRecipientIdentity(payment.externalAccount);
+    if (!recipient || !record.pixKeyHash)
+      return refused("DESTINATION_NOT_VERIFIABLE");
+    if ((await pixKeyHash(PIX_COPY_PASTE, recipient)) !== record.pixKeyHash)
+      return refused("DESTINATION_MISMATCH");
+    return { status: "APPROVED", reason: "REGISTERED_TRANSFER_MATCHED" };
+  }
   if (payload.type !== "TRANSFER" || !payload.transfer)
     return refused("UNSUPPORTED_OPERATION");
   if (!record) return refused("TRANSFER_NOT_FOUND");
@@ -124,7 +166,10 @@ export async function decideWithdrawalAuthorization(
     return refused(record.authorizationReason ?? "ALREADY_REFUSED");
   if (record.asaasTransferId !== payload.transfer.id)
     return refused("TRANSFER_ID_MISMATCH");
-  if (payload.transfer.operationType !== "PIX")
+  if (
+    record.pixKeyType === PIX_COPY_PASTE ||
+    payload.transfer.operationType !== "PIX"
+  )
     return refused("OPERATION_TYPE_MISMATCH");
   let receivedCents: number;
   try {

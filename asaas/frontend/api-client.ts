@@ -5,6 +5,7 @@ import {
 import type {
   BalanceResponse,
   PixKeyType,
+  PixQrCodeReview,
   PixTransfer,
   StatementResponse,
 } from "./types.js";
@@ -43,6 +44,28 @@ export const asaasApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  inspectPixQrCode: (payload: string) =>
+    api<PixQrCodeReview>(`${base}/pix/qr-codes/inspect`, {
+      method: "POST",
+      body: JSON.stringify({ payload }),
+    }),
+  payPixQrCode: (
+    input: {
+      payload: string;
+      value: string;
+      reviewFingerprint: string;
+      description?: string | undefined;
+    },
+    attemptKey: string,
+  ) =>
+    api<{ transfer: PixTransfer; replayed: boolean }>(
+      `${base}/pix/qr-codes/pay`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": attemptKey },
+        body: JSON.stringify({ ...input, confirmed: true }),
+      },
+    ),
   transfers: () =>
     api<{ items: PixTransfer[] }>(`${base}/pix/transfers?limit=50`),
   refreshTransfer: (id: string) =>

@@ -1,6 +1,6 @@
 import type { DatabasePort } from "@nexus/plugin-sdk/backend";
 import { createId } from "@nexus/plugin-sdk/backend";
-import type { AsaasTransfer, PixKeyType } from "./asaas-client.js";
+import type { AsaasTransfer, PixDestinationType } from "./asaas-client.js";
 
 export type PixTransferRecord = {
   id: string;
@@ -8,7 +8,7 @@ export type PixTransferRecord = {
   requestHash: string;
   externalReference: string;
   asaasTransferId: string | null;
-  pixKeyType: PixKeyType;
+  pixKeyType: PixDestinationType;
   pixKeyMasked: string;
   pixKeyHash: string | null;
   valueCents: number;
@@ -27,7 +27,7 @@ export type PixTransferRecord = {
 type BeginTransferInput = {
   idempotencyKey: string;
   requestHash: string;
-  pixKeyType: PixKeyType;
+  pixKeyType: PixDestinationType;
   pixKeyMasked: string;
   pixKeyHash: string;
   valueCents: number;

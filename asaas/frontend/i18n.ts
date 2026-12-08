@@ -30,18 +30,23 @@ export const asaasFrontendMessages = {
     "asaas.statement.total": "{{total}} movimentações encontradas",
     "asaas.pix.title": "Fazer Pix",
     "asaas.pix.description":
-      "Envie saldo da sua conta Asaas para uma chave Pix após revisar e confirmar os dados.",
+      "Pague com uma chave Pix ou um código Copia e Cola após revisar e confirmar os dados.",
     "asaas.pix.cardDescription":
       "Transfira para CPF, CNPJ, e-mail, telefone ou chave aleatória.",
     "asaas.pix.keyType": "Tipo da chave",
     "asaas.pix.key": "Chave Pix de destino",
     "asaas.pix.phone": "Telefone",
+    "asaas.pix.copyPaste": "Pix Copia e Cola",
+    "asaas.pix.pasteCode": "Cole aqui o código Pix completo",
+    "asaas.pix.validateCode": "Validar código Pix",
+    "asaas.pix.notCompleted":
+      "O Pix não foi concluído. Confira o status no histórico.",
     "asaas.pix.randomKey": "Chave aleatória",
     "asaas.pix.amount": "Valor",
     "asaas.pix.amountInvalid": "Informe um valor de Pix válido.",
     "asaas.pix.transferDescription": "Descrição (opcional)",
     "asaas.pix.warning":
-      "Confira a chave e o valor. O envio usa dinheiro real da conta Asaas de produção e pode ser irreversível.",
+      "Confira o destinatário e o valor. O envio usa dinheiro real da conta Asaas de produção e pode ser irreversível.",
     "asaas.pix.reviewAndSend": "Revisar e enviar Pix",
     "asaas.pix.confirmationTitle": "Confirmar envio do Pix",
     "asaas.pix.confirmationDescription":
@@ -123,7 +128,7 @@ export const asaasFrontendMessages = {
     "asaas.settings.webhookStepThree":
       "Informe a URL acima e o mesmo token no campo de autenticação do Asaas.",
     "asaas.settings.webhookScopeWarning":
-      "Importante: ao ativar esse mecanismo, toda transferência criada via API será validada. O plugin aprova somente Pix que ele próprio registrou e cujos ID, valor e dados fornecidos pelo Asaas conferem; qualquer outra solicitação é recusada.",
+      "Importante: ao ativar esse mecanismo, transferências e pagamentos Pix por código criados via API serão validados. O plugin aprova somente Pix que ele próprio registrou e cujos ID, valor e dados fornecidos pelo Asaas conferem; qualquer outra solicitação é recusada.",
     "asaas.settings.webhookDeleteConfirm":
       "Apagar o token do webhook? O Asaas deixará de conseguir autorizar transferências automaticamente até a reconfiguração.",
     "asaas.settings.deleteDialogTitle": "Confirmar exclusão",
@@ -138,6 +143,16 @@ export const asaasFrontendMessages = {
     "errors.ASAAS_RATE_LIMITED":
       "O Asaas limitou temporariamente as consultas. Aguarde e tente novamente.",
     "errors.PIX_KEY_INVALID": "A chave Pix informada é inválida.",
+    "errors.PIX_QR_CODE_INVALID":
+      "Cole o código Pix completo e tente novamente.",
+    "errors.PIX_QR_CODE_NOT_PAYABLE":
+      "O Asaas informou que esse código Pix não pode ser pago.",
+    "errors.PIX_QR_CODE_UNSUPPORTED":
+      "Este plugin não aceita Pix Saque ou Pix Troco.",
+    "errors.PIX_QR_CODE_RECIPIENT_INVALID":
+      "Não foi possível identificar o destinatário do Pix.",
+    "errors.PIX_QR_CODE_REVIEW_CHANGED":
+      "Os dados do Pix mudaram. Valide o código novamente antes de pagar.",
     "errors.PIX_VALUE_INVALID": "O valor do Pix é inválido.",
     "errors.INSUFFICIENT_BALANCE":
       "O saldo disponível no Asaas é menor que o valor do Pix.",
@@ -179,18 +194,23 @@ export const asaasFrontendMessages = {
     "asaas.statement.total": "{{total}} transactions found",
     "asaas.pix.title": "Send Pix",
     "asaas.pix.description":
-      "Send your Asaas balance to a Pix key after reviewing and confirming the details.",
+      "Pay with a Pix key or a copy-and-paste code after reviewing and confirming the details.",
     "asaas.pix.cardDescription":
       "Transfer to CPF, CNPJ, email, phone or random key.",
     "asaas.pix.keyType": "Key type",
     "asaas.pix.key": "Destination Pix key",
     "asaas.pix.phone": "Phone",
+    "asaas.pix.copyPaste": "Pix copy and paste",
+    "asaas.pix.pasteCode": "Paste the full Pix code here",
+    "asaas.pix.validateCode": "Validate Pix code",
+    "asaas.pix.notCompleted":
+      "Pix was not completed. Check its status in the history.",
     "asaas.pix.randomKey": "Random key",
     "asaas.pix.amount": "Amount",
     "asaas.pix.amountInvalid": "Enter a valid Pix amount.",
     "asaas.pix.transferDescription": "Description (optional)",
     "asaas.pix.warning":
-      "Check the key and amount. This sends real money from the production Asaas account and may be irreversible.",
+      "Check the recipient and amount. This sends real money from the production Asaas account and may be irreversible.",
     "asaas.pix.reviewAndSend": "Review and send Pix",
     "asaas.pix.confirmationTitle": "Confirm Pix transfer",
     "asaas.pix.confirmationDescription":
@@ -284,6 +304,15 @@ export const asaasFrontendMessages = {
     "errors.ASAAS_RATE_LIMITED":
       "Asaas temporarily rate-limited requests. Try again later.",
     "errors.PIX_KEY_INVALID": "The Pix key is invalid.",
+    "errors.PIX_QR_CODE_INVALID": "Paste the full Pix code and try again.",
+    "errors.PIX_QR_CODE_NOT_PAYABLE":
+      "Asaas reported that this Pix code cannot be paid.",
+    "errors.PIX_QR_CODE_UNSUPPORTED":
+      "This plugin does not support Pix withdrawals or change.",
+    "errors.PIX_QR_CODE_RECIPIENT_INVALID":
+      "The Pix recipient could not be identified.",
+    "errors.PIX_QR_CODE_REVIEW_CHANGED":
+      "Pix details changed. Validate the code again before paying.",
     "errors.PIX_VALUE_INVALID": "The Pix amount is invalid.",
     "errors.INSUFFICIENT_BALANCE":
       "The available Asaas balance is lower than the Pix amount.",
