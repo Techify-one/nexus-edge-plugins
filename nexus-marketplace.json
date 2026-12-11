@@ -1,7 +1,7 @@
 {
   "catalogVersion": 1,
   "name": "Techify",
-  "revision": "M5lWpuMhbmicAglIMKW53oUN-fX1_SgN",
+  "revision": "2XIqex0SdIycHC5a1iCZyYQwhH7EENQg",
   "publisher": {
     "id": "techify",
     "name": "Techify",
@@ -18,7 +18,7 @@
       ],
       "releases": [
         {
-          "version": "1.4.1",
+          "version": "1.4.2",
           "channel": "stable",
           "manifest": {
             "manifestVersion": 2,
@@ -30,7 +30,7 @@
               "id": "techify",
               "name": "Techify"
             },
-            "version": "1.4.1",
+            "version": "1.4.2",
             "apiVersion": 1,
             "coreMinVersion": "1.1.0-beta.16",
             "compatibilityDate": "2026-09-15",
@@ -158,10 +158,10 @@
             ]
           },
           "artifact": {
-            "url": "https://github.com/Techify-one/nexus-edge-plugins/releases/download/asaas-v1.4.1/asaas.plugin.zip",
-            "sha256": "4WWfzHp4frm3N5TQRaFcxGDD2Dzdzze9L9SEH0Nq2zo",
-            "signature": "4DLuDxA3pve3ff3QzbiSMISdzT5EHOIHg3Dlh88mkUEH3Xa36vFv-aVB9gyM0TBLwiHmz-HUEE1-llbfwUUJBw",
-            "bytes": 399712
+            "url": "https://github.com/Techify-one/nexus-edge-plugins/releases/download/asaas-v1.4.2/asaas.plugin.zip",
+            "sha256": "yBQzfUckdtf5Sn--RCOpF9Ct4daXmbbf2vF5CS5w2mE",
+            "signature": "OaqiqvPd2Ieer1ItR1zh1_1Ch6qBXl7waBWUmnw9vpTZBV6X2m9Je-icn21X9N-cZ4MRcl6yMULblmFrQyADDg",
+            "bytes": 400536
           }
         }
       ]
@@ -1103,6 +1103,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "keyId": "publisher-v1",
-    "value": "Brzz_YPIUK7ig-ASC0tk7Gh07fc_FYETSK005Dzf7whtp2zKNJJowcV71mE-nONJbC-WZWg_uUoR6HNru29fAg"
+    "value": "lcf3_8BcFujNvraz3wnylZ7bFgUfHjplXePql8iVbwBP23QnPYPvzAEPD5GOnzSr0lBjdVJwdiOI0BqV92yfCg"
   }
 }
