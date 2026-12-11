@@ -48,6 +48,8 @@ export type AsaasTransfer = {
   scheduleDate: string | null;
   endToEndIdentifier: string | null;
   transactionReceiptUrl: string | null;
+  operationType: string | null;
+  pixTransactionType: string | null;
   failReason: string | null;
   externalReference: string | null;
 };
@@ -137,6 +139,12 @@ const upstreamError = (
     return new AsaasApiError("ASAAS_API_KEY_INVALID", message, 422);
   if (response.status === 429)
     return new AsaasApiError("ASAAS_RATE_LIMITED", message, 429);
+  if (response.status === 404)
+    return new AsaasApiError(
+      "ASAAS_RESOURCE_NOT_FOUND",
+      "Asaas resource not found.",
+      404,
+    );
   if (response.status >= 500)
     return new AsaasApiError(
       "ASAAS_UPSTREAM_UNAVAILABLE",
@@ -310,6 +318,8 @@ const normalizeTransfer = (body: Record<string, unknown>): AsaasTransfer => ({
   scheduleDate: nullableString(body.scheduleDate),
   endToEndIdentifier: nullableString(body.endToEndIdentifier),
   transactionReceiptUrl: nullableString(body.transactionReceiptUrl),
+  operationType: nullableString(body.operationType),
+  pixTransactionType: nullableString(body.type),
   failReason: nullableString(body.failReason),
   externalReference: nullableString(body.externalReference),
 });

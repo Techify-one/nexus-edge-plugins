@@ -13,6 +13,9 @@ import type {
 } from "./types.js";
 
 const base = "/api/v1/p/asaas";
+export type ReceiptSource = "pix" | "statement";
+const receiptPath = (id: string, source: ReceiptSource) =>
+  `${base}/${source}/transfers/${encodeURIComponent(id)}/receipt`;
 
 export const asaasApi = {
   balance: () => api<BalanceResponse>(`${base}/balance`),
@@ -74,14 +77,12 @@ export const asaasApi = {
     api<{ transfer: PixTransfer }>(
       `${base}/pix/transfers/${encodeURIComponent(id)}`,
     ),
-  receiptLink: (id: string) =>
+  receiptLink: (id: string, source: ReceiptSource) =>
     api<{ transferId: string; receiptUrl: string; downloadUrl: string }>(
-      `${base}/pix/transfers/${encodeURIComponent(id)}/receipt-link`,
+      `${receiptPath(id, source)}-link`,
     ),
-  downloadReceipt: async (id: string) => {
-    const file = await apiFile(
-      `${base}/pix/transfers/${encodeURIComponent(id)}/receipt`,
-    );
+  downloadReceipt: async (id: string, source: ReceiptSource) => {
+    const file = await apiFile(receiptPath(id, source));
     const extensions: Record<string, string> = {
       "application/pdf": "pdf",
       "image/png": "png",

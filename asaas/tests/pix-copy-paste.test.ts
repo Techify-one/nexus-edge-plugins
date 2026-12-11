@@ -51,7 +51,12 @@ let decoded: Record<string, unknown>;
 let balance: number;
 let payResponse: () => Response;
 let receiptResponse: () => Response;
-let transaction: { status: string; transactionReceiptUrl: string | null };
+let transaction: {
+  status: string;
+  transactionReceiptUrl: string | null;
+  operationType?: string;
+  type?: string;
+};
 const fileRequests: RequestInit[] = [];
 const calls: Array<{
   path: string;
@@ -135,6 +140,14 @@ beforeEach(() => {
           ...transaction,
           value: 48.5,
         });
+      if (
+        path.startsWith("/v3/transfers/") ||
+        path.startsWith("/v3/pix/transactions/")
+      )
+        return Response.json(
+          { errors: [{ code: "not_found" }] },
+          { status: 404 },
+        );
       throw new Error(`Unexpected mock Asaas endpoint: ${path}`);
     }),
   );
@@ -191,6 +204,71 @@ const createQrTransfer = async () => {
   const { transfer } = (await response.json()) as { transfer: { id: string } };
   return transfer.id;
 };
+
+describe("Pix receipts from the statement", () => {
+  const statementPath = (id: string) => `/statement/transfers/${id}/receipt`;
+  const statementUser = user(["asaas.statement.read"]);
+
+  it("downloads a Pix by key without a local transfer and exposes the same links to MCP", async () => {
+    transaction = {
+      status: "DONE",
+      operationType: "PIX",
+      transactionReceiptUrl: receiptLink,
+    };
+    const path = statementPath(transferId);
+    const links = await requestReceipt(`${path}-link`, statementUser);
+    expect(await links.json()).toEqual({
+      transferId,
+      receiptUrl: receiptLink,
+      downloadUrl: `${nexusOrigin}/api/v1/p/asaas${path}`,
+    });
+    expect(links.headers.get("Cache-Control")).toBe("private, no-store");
+    const download = await requestReceipt(path, statementUser);
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe(pdf);
+    expect(paid()).toHaveLength(0);
+  });
+
+  it("falls back to the Pix transaction API when the reference is not a transfer ID", async () => {
+    transaction = {
+      status: "DONE",
+      type: "DEBIT",
+      transactionReceiptUrl: receiptLink,
+    };
+    const response = await requestReceipt(
+      statementPath(transactionId),
+      statementUser,
+    );
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.path)).toEqual([
+      `/v3/transfers/${transactionId}`,
+      `/v3/pix/transactions/${transactionId}`,
+    ]);
+  });
+
+  it("requires statement read permission and rejects TED and incoming Pix", async () => {
+    expect((await requestReceipt(statementPath(transferId))).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    transaction = {
+      status: "DONE",
+      operationType: "TED",
+      transactionReceiptUrl: receiptLink,
+    };
+    expect(
+      (await requestReceipt(statementPath(transferId), statementUser)).status,
+    ).toBe(404);
+    transaction = {
+      status: "DONE",
+      type: "CREDIT",
+      transactionReceiptUrl: receiptLink,
+    };
+    expect(
+      (await requestReceipt(statementPath(transactionId), statementUser))
+        .status,
+    ).toBe(404);
+    expect(fileRequests).toHaveLength(0);
+  });
+});
 
 describe("Pix receipts", () => {
   it("downloads a confirmed QR Pix PDF even if the local history still shows pending", async () => {

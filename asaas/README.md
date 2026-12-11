@@ -38,6 +38,11 @@ na coluna **Ações** da linha correspondente no histórico. A consulta não env
 outro pagamento. O comprovante oficial só fica disponível após a confirmação
 pelo Asaas, tanto para Pix por chave quanto para Pix Copia e Cola.
 
+A coluna **Ações** do **Extrato** também oferece o download para saídas do tipo
+`TRANSFER` com referência do Asaas, inclusive para Pix feitos fora do Nexus.
+O plugin verifica com o Asaas se a saída foi um Pix antes de baixar o arquivo.
+Lançamentos sem referência, tarifas e cobranças não oferecem essa ação.
+
 O Nexus baixa o arquivo original se o Asaas retornar PDF, PNG, JPEG ou WebP.
 Se o Asaas retornar uma página em vez de um arquivo, use **Abrir no Asaas**.
 
@@ -45,7 +50,9 @@ Para MCP, habilite a ação de leitura `asaas_get_pix_receipt_link` nos detalhes
 do plugin. Passe o `id` do Pix no Nexus, retornado pelas ações de envio ou
 listagem. A ação requer `asaas.pix.read` e devolve `receiptUrl` (link oficial
 do Asaas) e `downloadUrl` (download autenticado no Nexus), sem expor a chave
-da API. Trate o link oficial como dado privado.
+da API. Para lançamentos do extrato, use `asaas_get_statement_pix_receipt_link`
+com o `transferId` retornado por `asaas_get_statement`. Essa ação exige
+`asaas.statement.read`. Trate o link oficial como dado privado.
 
 ## Autorização automática do Pix
 

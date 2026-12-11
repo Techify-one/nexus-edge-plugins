@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nexus Asaas API",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "description": "Private Nexus gateway for a personal Asaas account."
   },
   "paths": {
@@ -90,6 +90,59 @@
           "titles": {
             "en": "Read the paginated Asaas statement",
             "pt-BR": "Consultar extrato do Asaas"
+          }
+        }
+      }
+    },
+    "/api/v1/p/asaas/statement/transfers/{id}/receipt": {
+      "get": {
+        "summary": "Download a confirmed outgoing Pix receipt from the Asaas statement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Official receipt as a PDF or image attachment"
+          },
+          "403": { "description": "Statement read permission is required" },
+          "404": { "description": "Outgoing Pix not found" },
+          "409": { "description": "Receipt not available" }
+        }
+      }
+    },
+    "/api/v1/p/asaas/statement/transfers/{id}/receipt-link": {
+      "get": {
+        "summary": "Get receipt links for an outgoing Pix in the Asaas statement",
+        "description": "Read the statement first. For an outgoing TRANSFER entry, pass its Asaas transferId, not the statement entry id or the Nexus Pix id. Returns the official Asaas receipt URL and the authenticated Nexus download URL without initiating a payment.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON with transferId, receiptUrl and downloadUrl"
+          },
+          "403": { "description": "Statement read permission is required" },
+          "404": { "description": "Outgoing Pix not found" },
+          "409": { "description": "Receipt not available" }
+        },
+        "x-nexus-mcp": {
+          "name": "asaas_get_statement_pix_receipt_link",
+          "permissions": ["asaas.statement.read"],
+          "readOnly": true,
+          "destructive": false,
+          "titles": {
+            "en": "Get Pix receipt links from the statement",
+            "pt-BR": "Obter links do comprovante Pix no extrato"
           }
         }
       }

@@ -67,6 +67,8 @@ export const asaasFrontendMessages = {
     "asaas.pix.statusUpdated": "Status atualizado no Asaas.",
     "asaas.pix.downloadReceipt": "Baixar comprovante",
     "asaas.pix.openReceipt": "Abrir no Asaas",
+    "errors.ASAAS_STATEMENT_PIX_NOT_FOUND":
+      "O Asaas não encontrou um Pix enviado para este lançamento.",
     "errors.ASAAS_PIX_RECEIPT_NOT_READY":
       "O Asaas ainda não disponibilizou o comprovante. Aguarde e tente novamente.",
     "errors.ASAAS_PIX_RECEIPT_UNAVAILABLE":
@@ -240,6 +242,8 @@ export const asaasFrontendMessages = {
     "asaas.pix.statusUpdated": "Status updated from Asaas.",
     "asaas.pix.downloadReceipt": "Download receipt",
     "asaas.pix.openReceipt": "Open in Asaas",
+    "errors.ASAAS_STATEMENT_PIX_NOT_FOUND":
+      "Asaas did not find an outgoing Pix for this statement entry.",
     "errors.ASAAS_PIX_RECEIPT_NOT_READY":
       "Asaas has not made the receipt available yet. Wait and try again.",
     "errors.ASAAS_PIX_RECEIPT_UNAVAILABLE":

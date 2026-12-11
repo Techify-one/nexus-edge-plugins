@@ -1,5 +1,5 @@
 {
   "category": "Finanças",
   "description": "Consulte saldo e extrato da sua conta Asaas pessoa física e envie Pix por chave ou Copia e Cola com confirmação, proteção contra duplicidade e autorização segura por webhook.",
-  "changelog": "Adiciona o download do comprovante oficial de Pix por chave e Copia e Cola, no cartão do último Pix e no histórico. A nova ação MCP de leitura retorna o link do comprovante e o link autenticado de download."
+  "changelog": "Adiciona o download do comprovante na coluna Ações do Extrato Asaas para Pix enviados, inclusive fora do Nexus, quando o extrato fornece a referência da transferência. Inclui uma ação MCP para buscar os links a partir do extrato."
 }

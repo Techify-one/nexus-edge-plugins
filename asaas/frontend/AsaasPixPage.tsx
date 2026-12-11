@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleDollarSign, Download, RefreshCw, Send } from "lucide-react";
+import { CircleDollarSign, RefreshCw, Send } from "lucide-react";
+import { PixReceiptButton } from "./PixReceiptButton.js";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfigurableDataTable } from "../../.marketplace/frontend/src/components/ui/configurable-data-table.js";
@@ -200,31 +201,6 @@ export default function AsaasPixPage() {
       }
     },
   });
-  const downloadReceipt = useMutation({
-    mutationFn: async (id: string) => {
-      try {
-        await asaasApi.downloadReceipt(id);
-      } catch (error) {
-        if (
-          !(error instanceof ApiError) ||
-          ![
-            "ASAAS_PIX_RECEIPT_UNSUPPORTED",
-            "ASAAS_PIX_RECEIPT_DOWNLOAD_FAILED",
-          ].includes(error.code)
-        )
-          throw error;
-        const { receiptUrl } = await asaasApi.receiptLink(id);
-        toast.error(error.message, {
-          action: {
-            label: t("asaas.pix.openReceipt"),
-            onClick: () =>
-              window.open(receiptUrl, "_blank", "noopener,noreferrer"),
-          },
-        });
-      }
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
   const refreshTransfer = useMutation({
     mutationFn: asaasApi.refreshTransfer,
     onSuccess: ({ transfer }) => {
@@ -241,22 +217,6 @@ export default function AsaasPixPage() {
     can("asaas.pix.read") &&
     Boolean(transfer.asaasTransferId) &&
     !["FAILED", "CANCELLED", "REFUSED"].includes(transfer.status);
-
-  const receiptButton = (transfer: PixTransfer, compact = false) => (
-    <Button
-      variant={compact ? "ghost" : "secondary"}
-      className={compact ? "px-2" : "mt-3"}
-      busy={
-        downloadReceipt.isPending && downloadReceipt.variables === transfer.id
-      }
-      onClick={() => downloadReceipt.mutate(transfer.id)}
-      aria-label={t("asaas.pix.downloadReceipt")}
-      title={t("asaas.pix.downloadReceipt")}
-    >
-      <Download className="h-4 w-4" />
-      {!compact && t("asaas.pix.downloadReceipt")}
-    </Button>
-  );
 
   return (
     <>
@@ -471,7 +431,9 @@ export default function AsaasPixPage() {
                   )}
                 </Badge>
               </div>
-              {canDownloadReceipt(lastTransfer) && receiptButton(lastTransfer)}
+              {canDownloadReceipt(lastTransfer) && (
+                <PixReceiptButton id={lastTransfer.id} source="pix" />
+              )}
             </Card>
           )}
         </div>
@@ -560,7 +522,9 @@ export default function AsaasPixPage() {
               actions={(row) =>
                 row.asaasTransferId ? (
                   <>
-                    {canDownloadReceipt(row) && receiptButton(row, true)}
+                    {canDownloadReceipt(row) && (
+                      <PixReceiptButton id={row.id} source="pix" compact />
+                    )}
                     <Button
                       variant="ghost"
                       className="px-2"

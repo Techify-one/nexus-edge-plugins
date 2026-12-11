@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { AsaasEnv } from "./env.js";
 import {
   AsaasApiError,
+  type AsaasTransfer,
   PIX_COPY_PASTE,
   PIX_KEY_TYPES,
   createPixTransfer,
@@ -108,7 +109,7 @@ const parseInteger = (
 };
 
 app.get("/health", (c) =>
-  c.json({ ok: true, plugin: "asaas", version: "1.4.0" }),
+  c.json({ ok: true, plugin: "asaas", version: "1.4.1" }),
 );
 
 app.use("/*", async (c, next) => {
@@ -332,14 +333,29 @@ async function confirmedPixReceipt(c: Context<AsaasEnv>, id: string) {
         record.pixKeyType === PIX_COPY_PASTE ? getPixTransaction : getTransfer
       )(c.env, record.asaasTransferId)
     : null;
-  if (transfer && transfer.id !== record.asaasTransferId)
+  return {
+    context,
+    receipt: confirmedReceiptUrl(
+      transfer,
+      record.asaasTransferId,
+      record.status,
+    ),
+  };
+}
+
+function confirmedReceiptUrl(
+  transfer: AsaasTransfer | null,
+  expectedId: string | null,
+  fallbackStatus?: string,
+) {
+  if (transfer && transfer.id !== expectedId)
     throw new AsaasApiError(
       "ASAAS_RESPONSE_INVALID",
       "Asaas returned a different Pix ID.",
     );
   if (
     ["FAILED", "CANCELLED", "REFUSED"].includes(
-      transfer?.status ?? record.status,
+      transfer?.status ?? fallbackStatus ?? "",
     )
   )
     throw new AsaasApiError(
@@ -353,7 +369,41 @@ async function confirmedPixReceipt(c: Context<AsaasEnv>, id: string) {
       "The confirmed Pix receipt is not available yet.",
       409,
     );
-  return { context, receipt: receiptUrl(transfer.transactionReceiptUrl) };
+  return receiptUrl(transfer.transactionReceiptUrl);
+}
+
+async function statementPixReceipt(c: Context<AsaasEnv>, id: string) {
+  const context = requirePermission(c, "asaas.statement.read");
+  const transfer = await getTransfer(c.env, id).catch((error: unknown) => {
+    if (
+      error instanceof AsaasApiError &&
+      error.code === "ASAAS_RESOURCE_NOT_FOUND"
+    )
+      return null;
+    throw error;
+  });
+  const pix =
+    transfer ??
+    (await getPixTransaction(c.env, id).catch((error: unknown) => {
+      if (
+        error instanceof AsaasApiError &&
+        error.code === "ASAAS_RESOURCE_NOT_FOUND"
+      )
+        return null;
+      throw error;
+    }));
+  if (
+    !pix ||
+    (transfer
+      ? transfer.operationType !== "PIX"
+      : pix.pixTransactionType !== "DEBIT")
+  )
+    throw new AsaasApiError(
+      "ASAAS_STATEMENT_PIX_NOT_FOUND",
+      "No outgoing Pix was found for this statement reference.",
+      404,
+    );
+  return { context, receipt: confirmedReceiptUrl(pix, id) };
 }
 
 export const asaasRoutes = new Hono<AsaasEnv>()
@@ -377,6 +427,22 @@ export const asaasRoutes = new Hono<AsaasEnv>()
         order: c.req.query("order") === "asc" ? "asc" : "desc",
       }),
     );
+  })
+  .get("/statement/transfers/:id/receipt", async (c) => {
+    const id = c.req.param("id");
+    const { receipt } = await statementPixReceipt(c, id);
+    return downloadPixReceipt(receipt.href, id);
+  })
+  .get("/statement/transfers/:id/receipt-link", async (c) => {
+    const id = c.req.param("id");
+    const { context, receipt } = await statementPixReceipt(c, id);
+    const path = `/api/v1/p/asaas/statement/transfers/${encodeURIComponent(id)}/receipt`;
+    c.header("Cache-Control", "private, no-store");
+    return c.json({
+      transferId: id,
+      receiptUrl: receipt.href,
+      downloadUrl: context.origin ? new URL(path, context.origin).href : path,
+    });
   })
   .post("/connection/validate", async (c) => {
     requirePermission(c, "asaas.settings.update");

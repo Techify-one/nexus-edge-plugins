@@ -14,6 +14,7 @@ import {
 } from "../../.marketplace/frontend/src/components/ui/index.js";
 import { useI18n } from "../../.marketplace/frontend/src/i18n/index.js";
 import { asaasApi, formatCurrency, formatDate } from "./api-client.js";
+import { PixReceiptButton } from "./PixReceiptButton.js";
 
 const isoDate = (value: Date): string => {
   const year = value.getFullYear();
@@ -121,6 +122,15 @@ export default function AsaasStatementPage() {
             toast.info(
               `${formatDate(locale, row.date)} · ${row.description} · ${formatCurrency(locale, row.value)}`,
             )
+          }
+          actions={(row) =>
+            row.type === "TRANSFER" && row.value < 0 && row.transferId ? (
+              <PixReceiptButton
+                id={row.transferId}
+                source="statement"
+                compact
+              />
+            ) : null
           }
           emptyTitle={t("asaas.statement.empty")}
           emptyDescription={t("asaas.statement.emptyDescription")}
