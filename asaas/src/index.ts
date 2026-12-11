@@ -109,7 +109,7 @@ const parseInteger = (
 };
 
 app.get("/health", (c) =>
-  c.json({ ok: true, plugin: "asaas", version: "1.4.1" }),
+  c.json({ ok: true, plugin: "asaas", version: "1.4.2" }),
 );
 
 app.use("/*", async (c, next) => {

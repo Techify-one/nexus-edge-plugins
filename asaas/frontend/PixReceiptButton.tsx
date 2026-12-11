@@ -31,6 +31,8 @@ export function PixReceiptButton({
           throw error;
         const { receiptUrl } = await asaasApi.receiptLink(id, source);
         toast.error(error.message, {
+          duration: Infinity,
+          closeButton: true,
           action: {
             label: t("asaas.pix.openReceipt"),
             onClick: () =>

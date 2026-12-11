@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nexus Asaas API",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "description": "Private Nexus gateway for a personal Asaas account."
   },
   "paths": {

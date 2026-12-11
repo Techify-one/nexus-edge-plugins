@@ -44,7 +44,9 @@ O plugin verifica com o Asaas se a saída foi um Pix antes de baixar o arquivo.
 Lançamentos sem referência, tarifas e cobranças não oferecem essa ação.
 
 O Nexus baixa o arquivo original se o Asaas retornar PDF, PNG, JPEG ou WebP.
-Se o Asaas retornar uma página em vez de um arquivo, use **Abrir no Asaas**.
+Se o Asaas retornar a página oficial do comprovante com o botão **Baixar PDF**,
+o Nexus usa o endereço do botão para baixar o PDF diretamente. Se não for
+possível baixar o arquivo, o aviso oferece **Abrir no Asaas** até ser fechado.
 
 Para MCP, habilite a ação de leitura `asaas_get_pix_receipt_link` nos detalhes
 do plugin. Passe o `id` do Pix no Nexus, retornado pelas ações de envio ou

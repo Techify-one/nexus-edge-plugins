@@ -14,7 +14,9 @@ const receiver = {
   ispbName: "Banco de Teste",
 };
 const token = "fake-webhook-token-for-local-tests-only";
-const receiptLink = "https://www.asaas.com/receipt/test-pix";
+const receiptLink = "https://www.asaas.com/000/comprovantes/h/test-pix%0A";
+const receiptPdfPath = "/transactionReceipt/pdf/1234567890";
+const receiptPdfUrl = `https://www.asaas.com${receiptPdfPath}`;
 const transferId = "transfer_test_123";
 const pdf = "%PDF-1.7\n%%EOF";
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
@@ -118,9 +120,14 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === receiptLink || url === "https://www.asaas.com/receipt/file") {
+      if (
+        url === receiptLink ||
+        url === receiptPdfUrl ||
+        url === "https://www.asaas.com/receipt/file"
+      ) {
         fileRequests.push(init ?? {});
-        return url === receiptLink ? receiptResponse() : new Response(png);
+        if (url === receiptLink) return receiptResponse();
+        return new Response(url === receiptPdfUrl ? pdf : png);
       }
       const { pathname: path } = new URL(url);
       calls.push({
@@ -223,9 +230,16 @@ describe("Pix receipts from the statement", () => {
       downloadUrl: `${nexusOrigin}/api/v1/p/asaas${path}`,
     });
     expect(links.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(fileRequests).toHaveLength(0);
+    receiptResponse = () =>
+      new Response(`<a href="${receiptPdfPath}">Baixar pdf</a>`, {
+        headers: { "Content-Type": "text/html;charset=UTF-8" },
+      });
     const download = await requestReceipt(path, statementUser);
     expect(download.status).toBe(200);
+    expect(download.headers.get("Content-Type")).toBe("application/pdf");
     expect(await download.text()).toBe(pdf);
+    expect(fileRequests).toHaveLength(2);
     expect(paid()).toHaveLength(0);
   });
 
