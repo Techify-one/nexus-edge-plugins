@@ -1,7 +1,7 @@
 {
   "catalogVersion": 1,
   "name": "Techify",
-  "revision": "6xMfTuO-1hkmSa3TrcdIrkjB7NS_ty3k",
+  "revision": "TfLfH5FDbmXJW7m0UCRFbSOEKJ7yiLAl",
   "publisher": {
     "id": "techify",
     "name": "Techify",
@@ -12,13 +12,13 @@
     {
       "id": "asaas",
       "name": "Asaas",
-      "description": "Consulte saldo e extrato da sua conta Asaas pessoa física e envie Pix com confirmação, proteção contra duplicidade e autorização segura por webhook.",
+      "description": "Consulte saldo e extrato da sua conta Asaas pessoa física e envie Pix por chave ou Copia e Cola com confirmação, proteção contra duplicidade e autorização segura por webhook.",
       "categories": [
         "Finanças"
       ],
       "releases": [
         {
-          "version": "1.2.1",
+          "version": "1.3.0",
           "channel": "stable",
           "manifest": {
             "manifestVersion": 2,
@@ -30,7 +30,7 @@
               "id": "techify",
               "name": "Techify"
             },
-            "version": "1.2.1",
+            "version": "1.3.0",
             "apiVersion": 1,
             "coreMinVersion": "1.1.0-beta.16",
             "compatibilityDate": "2026-09-15",
@@ -158,10 +158,10 @@
             ]
           },
           "artifact": {
-            "url": "https://github.com/Techify-one/nexus-edge-plugins/releases/download/asaas-v1.2.1/asaas.plugin.zip",
-            "sha256": "YhwAdCUtxmJK8-8Sud3xN95oar3iqRaIOREKFXLBcYw",
-            "signature": "oeRKHt5eDt6AbMnz0uj491mXcJuU1AHoqt5L5RtiCq0k-d-uKva1g2_tmSrzG9OdG7OvsIPAwoNwjzMwTdv5AA",
-            "bytes": 389274
+            "url": "https://github.com/Techify-one/nexus-edge-plugins/releases/download/asaas-v1.3.0/asaas.plugin.zip",
+            "sha256": "v77dSiv7y4tj1va-euwl3rOXDQZMxEB47pJBS0zp8tk",
+            "signature": "M32ZNKX7qWUEFv1Psz2pA5xDzpWsMs0l8jEcgtj719muI9tHukIIYlmwebda3qZiwZ3kRG_Q2B6UahG9sAflBA",
+            "bytes": 396014
           }
         }
       ]
@@ -1103,6 +1103,6 @@
   "signature": {
     "algorithm": "Ed25519",
     "keyId": "publisher-v1",
-    "value": "mIlJ3KMUJ59vyYUdgtUo_VsnvSKS9a3Mlgh4lU9ETfnvHfMLDFHgLWXjUmLIhhpTbb1wJ8VpTsn9LLXzD6ZQCg"
+    "value": "fTafkECvJXgoyJX6nYTMMpzOF0SjAAe4oL_GrYx9xzUL17nr6UQlT_xVnN9f6nYXyQhPjFjvoO-dUp1IveUMBw"
   }
 }
