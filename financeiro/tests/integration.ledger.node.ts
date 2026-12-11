@@ -558,7 +558,13 @@ for (const engine of engines) {
     }
   });
 
-  test(`${engine}: concurrent recurrence generation is idempotent and skips closed periods`, async () => {
+  test(`${engine}: concurrent recurrence generation is idempotent and skips closed periods`, async (context) => {
+    // Creating a recurrence immediately launches the next occurrence. Keep
+    // that first occurrence within the explicit generation window below.
+    context.mock.timers.enable({
+      apis: ["Date"],
+      now: new Date("2026-10-01T12:00:00Z"),
+    });
     const f = await fixture(engine);
     try {
       const r = await f.service.createRecurrence(f.company.id, {
