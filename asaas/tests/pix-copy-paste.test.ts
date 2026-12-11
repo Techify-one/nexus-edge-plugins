@@ -14,13 +14,23 @@ const receiver = {
   ispbName: "Banco de Teste",
 };
 const token = "fake-webhook-token-for-local-tests-only";
+const receiptLink = "https://www.asaas.com/receipt/test-pix";
+const transferId = "transfer_test_123";
+const pdf = "%PDF-1.7\n%%EOF";
+const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 const encode = (value: Record<string, unknown>) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
+const nexusOrigin = "https://nexus.example.com";
 const user = (
   permissions = ["asaas.pix.create", "asaas.pix.read"],
   userId = "usr_test",
 ) => ({
-  "X-Plugin-Context": encode({ userId, requestId: "req_test", permissions }),
+  "X-Plugin-Context": encode({
+    userId,
+    requestId: "req_test",
+    permissions,
+    origin: nexusOrigin,
+  }),
 });
 const callback = (changes: Record<string, unknown> = {}) => ({
   type: "PIX_QR_CODE",
@@ -40,6 +50,9 @@ let env: AsaasBindings;
 let decoded: Record<string, unknown>;
 let balance: number;
 let payResponse: () => Response;
+let receiptResponse: () => Response;
+let transaction: { status: string; transactionReceiptUrl: string | null };
+const fileRequests: RequestInit[] = [];
 const calls: Array<{
   path: string;
   method: string | undefined;
@@ -90,10 +103,20 @@ beforeEach(() => {
       status: "AWAITING_CRITICAL_ACTION_AUTHORIZATION",
       value: 48.5,
     });
+  transaction = { status: "DONE", transactionReceiptUrl: null };
+  receiptResponse = () =>
+    new Response(pdf, {
+      headers: { "Content-Type": "application/octet-stream" },
+    });
   calls.length = 0;
+  fileRequests.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === receiptLink || url === "https://www.asaas.com/receipt/file") {
+        fileRequests.push(init ?? {});
+        return url === receiptLink ? receiptResponse() : new Response(png);
+      }
       const { pathname: path } = new URL(url);
       calls.push({
         path,
@@ -103,10 +126,13 @@ beforeEach(() => {
       if (path === "/v3/pix/qrCodes/decode") return Response.json(decoded);
       if (path === "/v3/finance/balance") return Response.json({ balance });
       if (path === "/v3/pix/qrCodes/pay") return payResponse();
-      if (path === `/v3/pix/transactions/${transactionId}`)
+      if (
+        path === `/v3/pix/transactions/${transactionId}` ||
+        path === `/v3/transfers/${transferId}`
+      )
         return Response.json({
-          id: transactionId,
-          status: "DONE",
+          id: path.startsWith("/v3/transfers/") ? transferId : transactionId,
+          ...transaction,
           value: 48.5,
         });
       throw new Error(`Unexpected mock Asaas endpoint: ${path}`);
@@ -154,6 +180,118 @@ const authorize = (body: Record<string, unknown>) =>
     }),
     "asaas-access-token": token,
   });
+
+const receiptPath = (id: string) => `/pix/transfers/${id}/receipt`;
+const requestReceipt = (path: string, headers = user()) =>
+  app.request(path, { headers }, env);
+
+const createQrTransfer = async () => {
+  const response = await pay(await confirm());
+  expect(response.status).toBe(201);
+  const { transfer } = (await response.json()) as { transfer: { id: string } };
+  return transfer.id;
+};
+
+describe("Pix receipts", () => {
+  it("downloads a confirmed QR Pix PDF even if the local history still shows pending", async () => {
+    const id = await createQrTransfer();
+    transaction.transactionReceiptUrl = receiptLink;
+
+    const response = await requestReceipt(receiptPath(id));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      `attachment; filename="comprovante-pix-${id}.pdf"`,
+    );
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.text()).toBe(pdf);
+    expect(fileRequests).toHaveLength(1);
+    expect(new Headers(fileRequests[0]?.headers).has("access_token")).toBe(
+      false,
+    );
+    expect(paid()).toHaveLength(1);
+  });
+
+  it("uses the transfer API for Pix by key and returns the links for MCP", async () => {
+    const id = await createQrTransfer();
+    db.prepare(
+      "UPDATE asaas_pix_transfers SET pix_key_type=?, asaas_transfer_id=? WHERE id=?",
+    ).run("CPF", transferId, id);
+    transaction.transactionReceiptUrl = receiptLink;
+    const response = await requestReceipt(
+      `${receiptPath(id)}-link`,
+      user(["asaas.pix.read"]),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({
+      transferId: id,
+      receiptUrl: receiptLink,
+      downloadUrl: `${nexusOrigin}/api/v1/p/asaas${receiptPath(id)}`,
+    });
+    expect(calls.at(-1)?.path).toBe(`/v3/transfers/${transferId}`);
+    expect(fileRequests).toHaveLength(0);
+
+    receiptResponse = () =>
+      new Response(null, {
+        status: 302,
+        headers: { Location: "/receipt/file" },
+      });
+    const file = await requestReceipt(receiptPath(id));
+    expect(file.headers.get("Content-Type")).toBe("image/png");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(png);
+    expect(fileRequests).toHaveLength(2);
+  });
+
+  it("requires read permission and a matching, completed Pix with an available receipt", async () => {
+    const id = await createQrTransfer();
+    calls.length = 0;
+    for (const path of [receiptPath(id), `${receiptPath(id)}-link`]) {
+      expect(
+        (await requestReceipt(path, user(["asaas.pix.create"]))).status,
+      ).toBe(403);
+    }
+    expect((await requestReceipt(receiptPath("missing"))).status).toBe(404);
+    expect(calls).toHaveLength(0);
+    expect(await (await requestReceipt(receiptPath(id))).json()).toMatchObject({
+      error: { code: "ASAAS_PIX_RECEIPT_NOT_READY" },
+    });
+    transaction = { status: "REQUESTED", transactionReceiptUrl: receiptLink };
+    expect((await requestReceipt(receiptPath(id))).status).toBe(409);
+    transaction.status = "CANCELLED";
+    expect(await (await requestReceipt(receiptPath(id))).json()).toMatchObject({
+      error: { code: "ASAAS_PIX_RECEIPT_UNAVAILABLE" },
+    });
+    expect(fileRequests).toHaveLength(0);
+  });
+
+  it("rejects a non-file response and does not follow redirects outside Asaas", async () => {
+    const id = await createQrTransfer();
+    transaction.transactionReceiptUrl = receiptLink;
+    receiptResponse = () =>
+      new Response("<html>Receipt page</html>", {
+        headers: { "Content-Type": "application/pdf" },
+      });
+    expect(await (await requestReceipt(receiptPath(id))).json()).toMatchObject({
+      error: { code: "ASAAS_PIX_RECEIPT_UNSUPPORTED" },
+    });
+    receiptResponse = () =>
+      Response.redirect("https://example.invalid/receipt");
+    const fetchCalls = vi.mocked(fetch).mock.calls.length;
+    expect(await (await requestReceipt(receiptPath(id))).json()).toMatchObject({
+      error: { code: "ASAAS_PIX_RECEIPT_DOWNLOAD_FAILED" },
+    });
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.slice(fetchCalls)
+        .map(([url]) => url),
+    ).toEqual([
+      `https://api.asaas.com/v3/pix/transactions/${transactionId}`,
+      receiptLink,
+    ]);
+  });
+});
 
 describe("Pix Copia e Cola", () => {
   it("decodes without paying and shows the bank, masked document and total with adjustments", async () => {

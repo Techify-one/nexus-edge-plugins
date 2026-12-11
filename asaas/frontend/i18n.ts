@@ -65,6 +65,16 @@ export const asaasFrontendMessages = {
       "As transferências iniciadas por este plugin aparecerão aqui.",
     "asaas.pix.refreshStatus": "Atualizar status no Asaas",
     "asaas.pix.statusUpdated": "Status atualizado no Asaas.",
+    "asaas.pix.downloadReceipt": "Baixar comprovante",
+    "asaas.pix.openReceipt": "Abrir no Asaas",
+    "errors.ASAAS_PIX_RECEIPT_NOT_READY":
+      "O Asaas ainda não disponibilizou o comprovante. Aguarde e tente novamente.",
+    "errors.ASAAS_PIX_RECEIPT_UNAVAILABLE":
+      "Este Pix não foi concluído e não tem comprovante.",
+    "errors.ASAAS_PIX_RECEIPT_DOWNLOAD_FAILED":
+      "Não foi possível baixar o comprovante diretamente.",
+    "errors.ASAAS_PIX_RECEIPT_UNSUPPORTED":
+      "O Asaas não retornou o comprovante como PDF ou imagem. Abra o comprovante no Asaas.",
     "asaas.pix.authorization": "Autorização automática",
     "asaas.pix.authorization.NOT_REQUESTED": "Aguardando webhook",
     "asaas.pix.authorization.APPROVED": "Aprovada",
@@ -228,6 +238,16 @@ export const asaasFrontendMessages = {
       "Transfers started by this plugin appear here.",
     "asaas.pix.refreshStatus": "Refresh status from Asaas",
     "asaas.pix.statusUpdated": "Status updated from Asaas.",
+    "asaas.pix.downloadReceipt": "Download receipt",
+    "asaas.pix.openReceipt": "Open in Asaas",
+    "errors.ASAAS_PIX_RECEIPT_NOT_READY":
+      "Asaas has not made the receipt available yet. Wait and try again.",
+    "errors.ASAAS_PIX_RECEIPT_UNAVAILABLE":
+      "This Pix was not completed and has no receipt.",
+    "errors.ASAAS_PIX_RECEIPT_DOWNLOAD_FAILED":
+      "The receipt could not be downloaded directly.",
+    "errors.ASAAS_PIX_RECEIPT_UNSUPPORTED":
+      "Asaas did not return the receipt as a PDF or image. Open the receipt in Asaas.",
     "asaas.pix.authorization": "Automatic authorization",
     "asaas.pix.authorization.NOT_REQUESTED": "Awaiting webhook",
     "asaas.pix.authorization.APPROVED": "Approved",

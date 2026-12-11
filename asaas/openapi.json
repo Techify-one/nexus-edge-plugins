@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Nexus Asaas API",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "description": "Private Nexus gateway for a personal Asaas account."
   },
   "paths": {
@@ -400,6 +400,97 @@
           "titles": {
             "en": "Refresh a Pix transfer status from Asaas",
             "pt-BR": "Atualizar situação de um Pix"
+          }
+        }
+      }
+    },
+    "/api/v1/p/asaas/pix/transfers/{id}/receipt": {
+      "get": {
+        "summary": "Download the official receipt for a confirmed Pix",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Official receipt as a file attachment",
+            "content": {
+              "application/pdf": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "image/png": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "image/jpeg": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "image/webp": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "403": { "description": "Pix read permission is required" },
+          "404": { "description": "Pix transfer not found" },
+          "409": {
+            "description": "Receipt not yet available or Pix not completed"
+          },
+          "502": {
+            "description": "Asaas receipt could not be downloaded as PDF or image"
+          }
+        }
+      }
+    },
+    "/api/v1/p/asaas/pix/transfers/{id}/receipt-link": {
+      "get": {
+        "summary": "Get the official receipt links for a confirmed Pix",
+        "description": "Use the Nexus transfer ID returned by the Pix send or list action. Returns the official Asaas receipt URL and an authenticated Nexus URL for downloading the receipt as a PDF or image when Asaas serves a file. This action does not send or retry a payment.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "description": "Nexus transfer ID, not the Asaas transaction ID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Official receipt URL and authenticated download URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["transferId", "receiptUrl", "downloadUrl"],
+                  "properties": {
+                    "transferId": { "type": "string" },
+                    "receiptUrl": { "type": "string", "format": "uri" },
+                    "downloadUrl": {
+                      "type": "string",
+                      "format": "uri-reference"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": { "description": "Pix read permission is required" },
+          "404": { "description": "Pix transfer not found" },
+          "409": {
+            "description": "Receipt not yet available or Pix not completed"
+          }
+        },
+        "x-nexus-mcp": {
+          "name": "asaas_get_pix_receipt_link",
+          "permissions": ["asaas.pix.read"],
+          "readOnly": true,
+          "destructive": false,
+          "titles": {
+            "en": "Get Pix receipt links",
+            "pt-BR": "Obter links do comprovante Pix"
           }
         }
       }

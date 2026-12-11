@@ -60,6 +60,24 @@ describe("published MCP action contracts", () => {
         .const,
     ).toBe(true);
     expect(pix["x-nexus-mcp"].destructive).toBe(true);
+    const receipt =
+      asaas.paths["/api/v1/p/asaas/pix/transfers/{id}/receipt-link"].get;
+    expect(receipt["x-nexus-mcp"]).toMatchObject({
+      name: "asaas_get_pix_receipt_link",
+      permissions: ["asaas.pix.read"],
+      readOnly: true,
+      destructive: false,
+    });
+    expect(receipt.parameters[0]).toMatchObject({
+      in: "path",
+      name: "id",
+      required: true,
+    });
+    expect(
+      asaas.paths["/api/v1/p/asaas/pix/transfers/{id}/receipt"].get[
+        "x-nexus-mcp"
+      ],
+    ).toBeUndefined();
     const recorder = JSON.parse(
       readFileSync("meeting_recorder/openapi.json", "utf8"),
     );

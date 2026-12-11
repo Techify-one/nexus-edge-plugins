@@ -5,7 +5,7 @@
   "name": "Asaas",
   "description": "Personal Asaas account balance, statement and secure Pix transfers.",
   "publisher": { "id": "techify", "name": "Techify" },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "apiVersion": 1,
   "coreMinVersion": "1.1.0-beta.16",
   "compatibilityDate": "2026-09-15",

@@ -1,5 +1,7 @@
 import {
+  ApiError,
   api,
+  apiFile,
   idempotencyKey,
 } from "../../.marketplace/frontend/src/lib/api/core-client.js";
 import type {
@@ -72,6 +74,39 @@ export const asaasApi = {
     api<{ transfer: PixTransfer }>(
       `${base}/pix/transfers/${encodeURIComponent(id)}`,
     ),
+  receiptLink: (id: string) =>
+    api<{ transferId: string; receiptUrl: string; downloadUrl: string }>(
+      `${base}/pix/transfers/${encodeURIComponent(id)}/receipt-link`,
+    ),
+  downloadReceipt: async (id: string) => {
+    const file = await apiFile(
+      `${base}/pix/transfers/${encodeURIComponent(id)}/receipt`,
+    );
+    const extensions: Record<string, string> = {
+      "application/pdf": "pdf",
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/webp": "webp",
+    };
+    const extension = extensions[file.type];
+    if (!extension)
+      throw new ApiError(
+        502,
+        "ASAAS_PIX_RECEIPT_UNSUPPORTED",
+        "Invalid receipt format.",
+      );
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `comprovante-pix-${id}.${extension}`;
+    document.body.appendChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    }
+  },
   sendPix: (input: {
     value: string;
     pixAddressKey: string;

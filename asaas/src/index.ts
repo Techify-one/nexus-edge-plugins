@@ -27,6 +27,7 @@ import {
   pixQrCodeError,
   validateProductionApiKey,
 } from "./asaas-client.js";
+import { downloadPixReceipt, receiptUrl } from "./pix-receipt.js";
 import { PixTransferRepository, type PixTransferRecord } from "./repository.js";
 import {
   decideWithdrawalAuthorization,
@@ -107,7 +108,7 @@ const parseInteger = (
 };
 
 app.get("/health", (c) =>
-  c.json({ ok: true, plugin: "asaas", version: "1.3.0" }),
+  c.json({ ok: true, plugin: "asaas", version: "1.4.0" }),
 );
 
 app.use("/*", async (c, next) => {
@@ -321,6 +322,40 @@ async function submitPix(
   return c.json({ transfer: submitted, replayed: false }, 201);
 }
 
+async function confirmedPixReceipt(c: Context<AsaasEnv>, id: string) {
+  const context = requirePermission(c, "asaas.pix.read");
+  const record = await repository(c).get(id);
+  if (!record)
+    throw new AsaasApiError("NOT_FOUND", "Pix transfer not found.", 404);
+  const transfer = record.asaasTransferId
+    ? await (
+        record.pixKeyType === PIX_COPY_PASTE ? getPixTransaction : getTransfer
+      )(c.env, record.asaasTransferId)
+    : null;
+  if (transfer && transfer.id !== record.asaasTransferId)
+    throw new AsaasApiError(
+      "ASAAS_RESPONSE_INVALID",
+      "Asaas returned a different Pix ID.",
+    );
+  if (
+    ["FAILED", "CANCELLED", "REFUSED"].includes(
+      transfer?.status ?? record.status,
+    )
+  )
+    throw new AsaasApiError(
+      "ASAAS_PIX_RECEIPT_UNAVAILABLE",
+      "A Pix that was not completed has no receipt.",
+      409,
+    );
+  if (transfer?.status !== "DONE" || !transfer.transactionReceiptUrl)
+    throw new AsaasApiError(
+      "ASAAS_PIX_RECEIPT_NOT_READY",
+      "The confirmed Pix receipt is not available yet.",
+      409,
+    );
+  return { context, receipt: receiptUrl(transfer.transactionReceiptUrl) };
+}
+
 export const asaasRoutes = new Hono<AsaasEnv>()
   .get("/balance", async (c) => {
     requirePermission(c, "asaas.balance.read");
@@ -460,6 +495,22 @@ export const asaasRoutes = new Hono<AsaasEnv>()
           record.pixKeyType === PIX_COPY_PASTE ? getPixTransaction : getTransfer
         )(c.env, record.asaasTransferId),
       ),
+    });
+  })
+  .get("/pix/transfers/:id/receipt", async (c) => {
+    const id = c.req.param("id");
+    const { receipt } = await confirmedPixReceipt(c, id);
+    return downloadPixReceipt(receipt.href, id);
+  })
+  .get("/pix/transfers/:id/receipt-link", async (c) => {
+    const id = c.req.param("id");
+    const { context, receipt } = await confirmedPixReceipt(c, id);
+    const path = `/api/v1/p/asaas/pix/transfers/${encodeURIComponent(id)}/receipt`;
+    c.header("Cache-Control", "private, no-store");
+    return c.json({
+      transferId: id,
+      receiptUrl: receipt.href,
+      downloadUrl: context.origin ? new URL(path, context.origin).href : path,
     });
   })
   .post("/pix/transfers", async (c) => {

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleDollarSign, RefreshCw, Send } from "lucide-react";
+import { CircleDollarSign, Download, RefreshCw, Send } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfigurableDataTable } from "../../.marketplace/frontend/src/components/ui/configurable-data-table.js";
@@ -200,6 +200,31 @@ export default function AsaasPixPage() {
       }
     },
   });
+  const downloadReceipt = useMutation({
+    mutationFn: async (id: string) => {
+      try {
+        await asaasApi.downloadReceipt(id);
+      } catch (error) {
+        if (
+          !(error instanceof ApiError) ||
+          ![
+            "ASAAS_PIX_RECEIPT_UNSUPPORTED",
+            "ASAAS_PIX_RECEIPT_DOWNLOAD_FAILED",
+          ].includes(error.code)
+        )
+          throw error;
+        const { receiptUrl } = await asaasApi.receiptLink(id);
+        toast.error(error.message, {
+          action: {
+            label: t("asaas.pix.openReceipt"),
+            onClick: () =>
+              window.open(receiptUrl, "_blank", "noopener,noreferrer"),
+          },
+        });
+      }
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
   const refreshTransfer = useMutation({
     mutationFn: asaasApi.refreshTransfer,
     onSuccess: ({ transfer }) => {
@@ -211,6 +236,27 @@ export default function AsaasPixPage() {
     },
     onError: (error: Error) => toast.error(error.message),
   });
+
+  const canDownloadReceipt = (transfer: PixTransfer) =>
+    can("asaas.pix.read") &&
+    Boolean(transfer.asaasTransferId) &&
+    !["FAILED", "CANCELLED", "REFUSED"].includes(transfer.status);
+
+  const receiptButton = (transfer: PixTransfer, compact = false) => (
+    <Button
+      variant={compact ? "ghost" : "secondary"}
+      className={compact ? "px-2" : "mt-3"}
+      busy={
+        downloadReceipt.isPending && downloadReceipt.variables === transfer.id
+      }
+      onClick={() => downloadReceipt.mutate(transfer.id)}
+      aria-label={t("asaas.pix.downloadReceipt")}
+      title={t("asaas.pix.downloadReceipt")}
+    >
+      <Download className="h-4 w-4" />
+      {!compact && t("asaas.pix.downloadReceipt")}
+    </Button>
+  );
 
   return (
     <>
@@ -425,6 +471,7 @@ export default function AsaasPixPage() {
                   )}
                 </Badge>
               </div>
+              {canDownloadReceipt(lastTransfer) && receiptButton(lastTransfer)}
             </Card>
           )}
         </div>
@@ -512,16 +559,19 @@ export default function AsaasPixPage() {
               ]}
               actions={(row) =>
                 row.asaasTransferId ? (
-                  <Button
-                    variant="ghost"
-                    className="px-2"
-                    busy={refreshTransfer.isPending}
-                    onClick={() => refreshTransfer.mutate(row.id)}
-                    aria-label={t("asaas.pix.refreshStatus")}
-                    title={t("asaas.pix.refreshStatus")}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                  </Button>
+                  <>
+                    {canDownloadReceipt(row) && receiptButton(row, true)}
+                    <Button
+                      variant="ghost"
+                      className="px-2"
+                      busy={refreshTransfer.isPending}
+                      onClick={() => refreshTransfer.mutate(row.id)}
+                      aria-label={t("asaas.pix.refreshStatus")}
+                      title={t("asaas.pix.refreshStatus")}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                    </Button>
+                  </>
                 ) : null
               }
             />
